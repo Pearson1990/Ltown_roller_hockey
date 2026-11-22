@@ -139,6 +139,9 @@ input[type="search"]{flex:1 1 180px;min-width:0}
 .gteam.me .gn{text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:2px;text-underline-offset:3px}
 .refs{color:var(--muted);font-size:13.5px;margin-top:3px}
 .byeline{padding:9px 12px;color:var(--muted);font-size:14.5px;border-top:1px solid var(--line)}
+.sticker-wrap{display:grid;place-items:center;padding:34px 4px 40px;overflow:hidden}
+.sticker{transform:rotate(-7deg);width:100%;max-width:min(calc(100% - 36px),520px);background:#FFF6DC;color:#0F1B2D;border:5px solid #0F1B2D;border-radius:20px;padding:24px 22px 26px;text-align:center;text-transform:uppercase;letter-spacing:.5px;font:700 clamp(28px,8.4vw,54px)/1.02 'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif;box-shadow:inset 0 0 0 4px #FFF6DC,inset 0 0 0 7px #C42B22,0 7px 0 rgba(15,27,45,.28),0 16px 26px rgba(0,0,0,.22)}
+.sticker span{display:block;margin-top:8px;color:#C42B22}
 .empty{background:var(--surface);border:1px dashed var(--line);border-radius:10px;padding:18px;color:var(--muted)}
 
 /* leaders */
@@ -482,34 +485,46 @@ function vHome(){
   const nx=nextWeek(),pend=pendingWeek(),last=lastResultsWeek();
   const lead=topN('pts',5);
   return `${sourceBanner()}
-  ${nx?scoreboard(nx):`<div class="empty">No upcoming games are posted yet. Check back after the organizer sends the next schedule.</div>`}
+  ${activeBreak()?sticker(activeBreak()):nx?scoreboard(nx):`<div class="empty">No upcoming games are posted yet. Check back after the organizer sends the next schedule.</div>`}
   ${pend?`<p class="note">Scores from ${esc(pend.label)}${pend.date?' ('+esc(fmtDate(pend.date))+')':''} haven't been entered yet.</p>`:''}
   <section><div class="sh"><h2>Standings</h2><button class="more" data-act="tab" data-tab="standings">Full standings</button></div>${standCompact()}</section>
   <section><div class="sh"><h2>Top scorers</h2><button class="more" data-act="tab" data-tab="players">All leaders</button></div>
     <div class="lcard">${lead.shown.length?lead.shown.map(x=>`<button class="lrow" data-act="player" data-key="${esc(x.r.key)}"><span class="rk">${x.tied?'T-':''}${x.rk}</span><span class="nm">${chip(x.r.team)}<span class="t"><b>${esc(x.r.name)}</b>${cap(x.r.key)} <small>${esc(short(x.r.team))} · ${x.r.g} G, ${x.r.a} A</small></span></span><span class="v">${x.r.pts}</span></button>`).join(''):'<div class="foot">No points recorded yet.</div>'}${lead.extra>0?`<div class="foot">+${lead.extra} more tied for last place</div>`:''}</div></section>
   ${last?`<section><div class="sh"><h2>Latest results</h2><button class="more" data-act="tab" data-tab="schedule">Full schedule</button></div>${weekBlock(last,null)}</section>`:''}`;
 }
-function breakNotes(w){
-  if(!w.date) return '';
-  const dated=DATA.weeks.filter(x=>x.date);
-  const nx=dated.find(x=>x.date>w.date); if(!nx) return '';
-  let out='',d=new Date(w.date.getFullYear(),w.date.getMonth(),w.date.getDate()+7);
-  while(d<nx.date){
-    const y=d.getFullYear(),nov1=new Date(y,10,1),thu=new Date(y,10,1+((4-nov1.getDay()+7)%7)+21);
-    const eve=new Date(thu.getFullYear(),thu.getMonth(),thu.getDate()-1);
-    const why=d.getTime()===eve.getTime()?'Thanksgiving eve. ':'';
-    out+=`<div class="week"><div class="wh"><h3>No games</h3><span class="d">${esc(fmtDate(d))}</span></div><div class="empty">${why}Games resume ${esc(fmtDate(nx.date))}.</div></div>`;
-    d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+7);
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+function breakList(){
+  const dated=DATA.weeks.filter(x=>x.date),out=[];
+  for(let i=0;i<dated.length-1;i++){
+    const a=dated[i],b=dated[i+1];
+    for(let d=addDays(a.date,7);d<b.date;d=addDays(d,7)){
+      const y=d.getFullYear(),nov1=new Date(y,10,1),thu=new Date(y,10,1+((4-nov1.getDay()+7)%7)+21);
+      out.push({after:a,date:d,next:b.date,eve:d.getTime()===addDays(thu,-1).getTime()});
+    }
   }
   return out;
+}
+function activeBreak(){
+  const t=todayStart();
+  return breakList().find(b=>t>=addDays(b.date,-3)&&t<=addDays(b.date,3))||null;
+}
+function sticker(b){
+  const top=b.eve?'Thanksgiving break\u2014':'Break week\u2014';
+  return `<div class="sticker-wrap"><div class="sticker" role="img" aria-label="${top} no games this week">${top}<span>no games this week</span></div></div>`;
+}
+function breakNotes(w,skipActive){
+  const act=skipActive?activeBreak():null;
+  return breakList().filter(b=>b.after===w&&!(act&&act.date.getTime()===b.date.getTime())).map(b=>
+    `<div class="week"><div class="wh"><h3>No games</h3><span class="d">${esc(fmtDate(b.date))}</span></div><div class="empty">${b.eve?'Thanksgiving week: no games and no tournament this year. ':''}Games resume ${esc(fmtDate(b.next))}.</div></div>`).join('');
 }
 function vSchedule(){
   const modes=[['upcoming','Upcoming'],['results','Results'],['all','All']];
   const team=ui.schedTeam==='all'?null:ui.schedTeam;
   let weeks=DATA.weeks.filter(w=>w.games.length);
-  if(ui.sched==='upcoming') weeks=weeks.filter(w=>w.games.some(g=>!g.played));
+  if(ui.sched==='upcoming') weeks=weeks.filter(w=>w.games.some(g=>!g.played)&&(!w.date||w.date>=todayStart()));
   if(ui.sched==='results') weeks=weeks.filter(w=>w.games.some(g=>g.played)).reverse();
-  const blocks=weeks.map(w=>weekBlock(w,team)+(ui.sched==='results'?'':breakNotes(w))).join('');
+  const brk=ui.sched==='upcoming'?activeBreak():null;
+  const blocks=(brk?sticker(brk):'')+weeks.map(w=>weekBlock(w,team)+(ui.sched==='results'?'':breakNotes(w,ui.sched==='upcoming'))).join('');
   const unposted=DATA.weeks.filter(w=>!w.games.length).map(w=>w.label);
   return `${sourceBanner()}<div class="tools"><div class="seg" role="group" aria-label="Show games">${modes.map(m=>`<button data-act="sched" data-mode="${m[0]}" aria-pressed="${ui.sched===m[0]}">${m[1]}</button>`).join('')}</div>
   <select id="schedTeam" aria-label="Filter by team"><option value="all">All teams</option>${DATA.teams.map(t=>`<option value="${esc(t)}"${ui.schedTeam===t?' selected':''}>${esc(short(t))}</option>`).join('')}</select></div>
